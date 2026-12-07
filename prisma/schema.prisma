@@ -1,0 +1,104 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+model User {
+  id String @id @default(cuid())
+  email String @unique
+  password String
+  name String
+  role String
+  consentAt DateTime @default(now())
+  sessions Session[]
+  profile Profile?
+  bookings Booking[]
+}
+model Session {
+  token String @id
+  userId String
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  expires DateTime
+}
+model Profile {
+  id String @id @default(cuid())
+  userId String @unique
+  user User @relation(fields:[userId], references:[id])
+  bio String @default("")
+  style String @default("Портрет")
+  published Boolean @default(false)
+  proUntil DateTime?
+  services Service[]
+  photos Photo[]
+  slots Slot[]
+  bookings Booking[]
+}
+model Photo {
+  id String @id @default(cuid())
+  profileId String
+  profile Profile @relation(fields:[profileId], references:[id])
+  bytes Bytes
+  mime String
+}
+model Service {
+  id String @id @default(cuid())
+  profileId String
+  profile Profile @relation(fields:[profileId], references:[id])
+  title String
+  price Int
+  minutes Int
+  active Boolean @default(true)
+  bookings Booking[]
+}
+model Slot {
+  id String @id @default(cuid())
+  profileId String
+  profile Profile @relation(fields:[profileId], references:[id])
+  start DateTime
+  end DateTime
+  bookings Booking[]
+  @@unique([profileId,start])
+}
+model Booking {
+  id String @id @default(cuid())
+  customerId String
+  customer User @relation(fields:[customerId], references:[id])
+  profileId String
+  profile Profile @relation(fields:[profileId], references:[id])
+  serviceId String
+  service Service @relation(fields:[serviceId], references:[id])
+  slotId String
+  slot Slot @relation(fields:[slotId], references:[id])
+  status String @default("PENDING")
+  price Int
+  deposit Int
+  commission Int
+  comment String @default("")
+  expires DateTime
+  created DateTime @default(now())
+  payment Payment?
+  review Review?
+}
+model Payment {
+  id String @id @default(cuid())
+  bookingId String @unique
+  booking Booking @relation(fields:[bookingId], references:[id])
+  amount Int
+  status String
+  test Boolean @default(true)
+}
+model Review {
+  id String @id @default(cuid())
+  bookingId String @unique
+  booking Booking @relation(fields:[bookingId], references:[id])
+  rating Int
+  text String
+  hidden Boolean @default(false)
+}
+model Event {
+  id String @id @default(cuid())
+  name String
+  created DateTime @default(now())
+}

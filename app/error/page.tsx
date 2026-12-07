@@ -1,0 +1,1 @@
+import Link from 'next/link';export default function ErrorPage(){return <div className="panel"><h1>Операция не выполнена</h1><p>Проверьте введённые данные, доступность слота и права доступа.</p><Link href="/dashboard" className="btn mt-4">В кабинет</Link></div>}
