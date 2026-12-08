@@ -8,6 +8,7 @@ import PublicationStatus from './PublicationStatus';
 import ReviewForm from './ReviewForm';
 import StarRating from '../components/StarRating';
 import Portfolio from './Portfolio';
+import ServiceList from './ServiceList';
 
 function BookingStatus({
     status,
@@ -241,20 +242,7 @@ export default async function Dashboard() {
                             </p>
                     </section>
 
-                    <section className="panel min-w-0 md:col-span-2">
-                        <h2>Услуги</h2>
-                        {p.services.map(x => (
-                            <p key={x.id}>{x.title} — {x.price} ₽</p>
-                        ))}
-                        <Form action="service" resetOnSuccess successMessage="Услуга успешно добавлена" className="mb-0">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                <input name="title" placeholder="Название" required/>
-                                <input name="price" type="number" placeholder="Цена ₽" required/>
-                                <input name="minutes" type="number" placeholder="Минуты" required/>
-                            </div>
-                            <button>Добавить</button>
-                        </Form>
-                    </section>
+                    <ServiceList services={p.services}/>
 
                     <div className="min-w-0 md:col-span-2">
                         <Portfolio photos={p.photos} isPro={isPro}/>
@@ -279,13 +267,14 @@ export default async function Dashboard() {
             <div className="grid gap-3">
                 {bookings.map(b => (
                     <article className="panel" key={b.id}>
-                        <h2>{b.service.title} · {b.profile.user.name}</h2>
+                        <h2>{b.serviceTitle ?? b.service.title} · {b.profile.user.name}</h2>
                         <div className="flex flex-wrap items-center gap-2 my-2">
                             <span className="text-sm text-gray-500">
                                 {b.slot.start.toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
                             </span>
                             <BookingStatus status={b.status} expires={b.expires}/>
                         </div>
+                        <p>Продолжительность услуги: {b.serviceMinutes ?? b.service.minutes} мин.</p>
                         <p>Стоимость {b.price} ₽ · депозит {b.deposit} ₽ · комиссия {b.commission} ₽</p>
                         <p className="muted">{b.comment}</p>
                         <div className="flex flex-wrap gap-2 mt-3">

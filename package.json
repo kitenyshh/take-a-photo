@@ -14,7 +14,8 @@
     "test:ranking": "node --experimental-strip-types scripts/test-ranking.cjs",
     "test:booking": "node --env-file=.env scripts/test-booking-integrity.cjs",
     "test:auth": "node --env-file=.env scripts/test-auth.cjs",
-    "test:security": "node --env-file=.env scripts/test-security.cjs"
+    "test:security": "node --env-file=.env scripts/test-security.cjs",
+    "test:services": "node --env-file=.env scripts/test-services.cjs"
   },
   "dependencies": {
     "@prisma/client": "6.19.0",

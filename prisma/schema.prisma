@@ -75,6 +75,8 @@ model Booking {
   slot Slot @relation(fields:[slotId], references:[id])
   status String @default("PENDING")
   price Int
+  serviceTitle String?
+  serviceMinutes Int?
   deposit Int
   commission Int
   comment String @default("")

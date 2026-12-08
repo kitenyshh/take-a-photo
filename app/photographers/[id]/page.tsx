@@ -1,4 +1,3 @@
-
 import { db } from '../../../lib/db';
 import { notFound } from 'next/navigation';
 import { user } from '../../../lib/auth';
@@ -220,7 +219,7 @@ export default async function Profile({
                                 Услуга
                                 <select name="service">
                                     {p.services.map(x => (
-                                        <option key={x.id} value={x.id}>
+                                        <option key={x.id} value={`${x.id}|${encodeURIComponent(JSON.stringify([x.title,x.price,x.minutes]))}`}>
                                             {x.title} — {x.price} ₽
                                         </option>
                                     ))}
