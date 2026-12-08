@@ -58,8 +58,10 @@ model Slot {
   profile Profile @relation(fields:[profileId], references:[id])
   start DateTime
   end DateTime
+  archivedAt DateTime?
   bookings Booking[]
-  @@unique([profileId,start])
+
+  @@index([profileId, archivedAt, start])
 }
 model Booking {
   id String @id @default(cuid())
