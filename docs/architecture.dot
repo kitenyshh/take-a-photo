@@ -1,0 +1,18 @@
+digraph G {
+ graph [rankdir=TB, bgcolor="white", fontname="DejaVu Sans", pad=.25, nodesep=.35, ranksep=.45];
+ node [shape=box, style="rounded,filled", fillcolor="#f1f5f9", color="#64748b", fontname="DejaVu Sans", fontsize=12, margin=".18,.12"];
+ edge [fontname="DejaVu Sans", fontsize=10, color="#475569", dir=both];
+ browser [label="Веб-браузер\nЗаказчик / фотограф"];
+ subgraph cluster_app { label="Next.js 15 / Node.js — локальный хост"; color="#64748b"; style=rounded;
+ pages [label="App Router\nReact 19 / Tailwind CSS"];
+ api [label="Route Handlers\nPOST /api/action\nGET /api/photo/[id]"];
+ logic [label="Серверная логика\nАвторизация, бронирования, услуги, портфолио\nРанжирование, отзывы, расписание"];
+ orm [label="Prisma Client 6.19.0\nlib/db.ts"];
+ pages -> logic; api -> logic; logic -> orm;
+ {rank=same; pages; api;}
+ }
+ browser -> pages [label="HTTP / HTML"];
+ browser -> api [label="HTTP / формы / JSON / Cookie"];
+ subgraph cluster_db { label="Docker Compose — db"; color="#64748b"; style=rounded; db [shape=cylinder,label="PostgreSQL 16\nТаблицы и ограничения"]; volume [label="Том pgdata"]; db -> volume [label="Хранение",dir=none]; }
+ orm -> db [label="TCP 127.0.0.1:15432 → 5432"];
+}
