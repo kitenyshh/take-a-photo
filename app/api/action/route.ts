@@ -3,6 +3,7 @@ import {db} from '../../../lib/db';
 import {user,login,logout,passwordHash,verify} from '../../../lib/auth';
 import {z} from 'zod';
 import { AppError, type ErrorCode } from '../../../lib/errors';
+import { effectiveStatus, canCancel, activeBookingWhere, PAYMENT_WINDOW_MS } from '../../../lib/booking';
 import { Prisma } from '@prisma/client';
 function parseInterval(startValue:string,endValue:string){
             const parse = (value:string) => {
@@ -80,7 +81,7 @@ const go = (path: string) => {
  if(action==='login'){const u=await db.user.findUnique({where:{email:s('email').toLowerCase()}});if(!u||s('password').length>128||!verify(s('password'),u.password))return go('/login?error=1');await login(u.id);return go('/dashboard')}
  if(action==='logout'){await logout();return go('/')}
  const u=await user();if(!u)return go('/login');const p=u.profile;
- if (['profile','publishProfile','unpublishProfile','service','editService','activateService','deactivateService','slot','editSlot','deleteSlot','archiveSlot','photo','deletePhoto','movePhoto','pro'].includes(action) && (!p || u.role !== 'PHOTOGRAPHER')) fail('ACCESS_DENIED');
+ if (['profile','publishProfile','unpublishProfile','service','editService','activateService','deactivateService','slot','editSlot','deleteSlot','archiveSlot','bulkCloseSlots','photo','deletePhoto','movePhoto','pro'].includes(action) && (!p || u.role !== 'PHOTOGRAPHER')) fail('ACCESS_DENIED');
  if (action === 'book' && u.role !== 'CUSTOMER') fail('ACCESS_DENIED');
  
 if (action === 'profile') {
@@ -164,6 +165,34 @@ else if (
     return go('/dashboard');
  }
  else if(action==='slot'&&p){const {start,end}=parseInterval(s('start'),s('end'));await db.$transaction(async tx=>{await tx.$queryRaw`SELECT id FROM "Profile" WHERE id=${p.id} FOR UPDATE`;if(start<=new Date())fail('INVALID_INTERVAL');if(await tx.slot.findFirst({where:{profileId:p.id,archivedAt:null,start:{lt:end},end:{gt:start}}}))fail('SLOT_OVERLAP');await tx.slot.create({data:{profileId:p.id,start,end}})})}
+ else if (action === 'bulkCloseSlots') {
+    if (!p || u.role !== 'PHOTOGRAPHER') throw new AppError('ACCESS_DENIED');
+    const parseDay = (value:string) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new AppError('INVALID_DATE_RANGE');
+        const date = new Date(value+'T00:00:00+03:00');
+        if (!Number.isFinite(+date) || new Date(+date+10800000).toISOString().slice(0,10)!==value) throw new AppError('INVALID_DATE_RANGE');
+        return date;
+    };
+    const from = parseDay(s('from'));
+    const last = parseDay(s('to'));
+    const until = new Date(+last+86400000);
+    if (last < from || +until-+from > 366*86400000) throw new AppError('INVALID_DATE_RANGE');
+    await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "Profile" WHERE id=${p.id} FOR UPDATE`;
+        const now = new Date();
+        if (s('from') < new Date(+now+10800000).toISOString().slice(0,10)) throw new AppError('INVALID_DATE_RANGE');
+        const slots = await tx.slot.findMany({where:{profileId:p.id,archivedAt:null,start:{gte:from,lt:until,gt:now}},select:{id:true,start:true,end:true,_count:{select:{bookings:true}}}});
+        if (!slots.length) return;
+        const active = await tx.booking.findMany({where:{profileId:p.id,...activeBookingWhere(now)},select:{slot:{select:{start:true,end:true}}}});
+        const free = slots.filter(slot=>!active.some(b=>b.slot.start<slot.end && b.slot.end>slot.start));
+        const remove = free.filter(slot=>slot._count.bookings===0).map(slot=>slot.id);
+        const archive = free.filter(slot=>slot._count.bookings>0).map(slot=>slot.id);
+        if (remove.length) await tx.slot.deleteMany({where:{profileId:p.id,id:{in:remove}}});
+        if (archive.length) await tx.slot.updateMany({where:{profileId:p.id,id:{in:archive}},data:{archivedAt:now}});
+        if (free.length) await tx.event.create({data:{name:action}});
+    });
+    return go('/dashboard');
+ }
  else if (action === 'editSlot' || action === 'deleteSlot' || action === 'archiveSlot') {
     if (!p || u.role !== 'PHOTOGRAPHER') throw new AppError('ACCESS_DENIED');
     await db.$transaction(async tx => {
@@ -175,7 +204,7 @@ else if (
         if (slot.archivedAt || slot.start <= now) throw new AppError('SLOT_LOCKED');
         const history = await tx.booking.count({where:{slotId:id}});
         if (action === 'archiveSlot') {
-            if (!history || await tx.booking.count({where:{slotId:id, OR:[{status:'CONFIRMED'},{status:'PENDING',expires:{gt:now}}]}})) throw new AppError('SLOT_LOCKED');
+            if (!history || await tx.booking.count({where:{slotId:id, ...activeBookingWhere(now)}})) throw new AppError('SLOT_LOCKED');
         } else if (history) throw new AppError('SLOT_LOCKED');
         if (slot.start.toISOString() !== s('originalStart') || slot.end.toISOString() !== s('originalEnd')) throw new AppError('SLOT_CHANGED');
         if (action === 'archiveSlot') {
@@ -214,7 +243,7 @@ else if (
     });
     return go('/dashboard');
  }
- else if(action==='book'&&u.role==='CUSTOMER'){await db.$transaction(async tx=>{const [slotId, expectedStart, expectedEnd]=s('slot').split('|');const initial=await tx.slot.findUnique({where:{id:slotId}});if(!initial)throw new AppError('SLOT_UNAVAILABLE');await tx.$queryRaw`SELECT id FROM "Profile" WHERE id=${initial.profileId} FOR UPDATE`;const slot=await tx.slot.findUnique({where:{id:initial.id},include:{profile:true}});if(!slot||slot.archivedAt||!slot.profile.published||slot.start<=new Date()||slot.start.getTime()!==initial.start.getTime()||slot.end.getTime()!==initial.end.getTime()||expectedStart!==slot.start.toISOString()||expectedEnd!==slot.end.toISOString())throw new AppError('SLOT_UNAVAILABLE');const rawService=s('service');const [serviceId,encodedQuote]=rawService.split('|');const service=await tx.service.findFirst({where:{id:serviceId,profileId:slot.profileId,active:true}});if(!service||slot.end.getTime()-slot.start.getTime()<service.minutes*60000)throw new AppError('SERVICE_UNAVAILABLE');if(await tx.booking.findFirst({where:{profileId:slot.profileId,slot:{start:{lt:slot.end},end:{gt:slot.start}},OR:[{status:'CONFIRMED'},{status:'PENDING',expires:{gt:new Date()}}]}}))fail('SLOT_TAKEN');if(encodedQuote && encodedQuote!==encodeURIComponent(JSON.stringify([service.title,service.price,service.minutes])))fail('SERVICE_CHANGED');const deposit=Math.round(service.price*.25);await tx.booking.create({data:{customerId:u.id,profileId:slot.profileId,serviceId:service.id,slotId:slot.id,price:service.price,serviceTitle:service.title,serviceMinutes:service.minutes,deposit,commission:Math.round(deposit*.2),comment:s('comment').slice(0,1000),expires:new Date(Date.now()+900000)}});await tx.event.create({data:{name:action}})});return go('/dashboard')}
+ else if(action==='book'&&u.role==='CUSTOMER'){await db.$transaction(async tx=>{const [slotId, expectedStart, expectedEnd]=s('slot').split('|');const initial=await tx.slot.findUnique({where:{id:slotId}});if(!initial)throw new AppError('SLOT_UNAVAILABLE');await tx.$queryRaw`SELECT id FROM "Profile" WHERE id=${initial.profileId} FOR UPDATE`;const slot=await tx.slot.findUnique({where:{id:initial.id},include:{profile:true}});if(!slot||slot.archivedAt||!slot.profile.published||slot.start<=new Date()||slot.start.getTime()!==initial.start.getTime()||slot.end.getTime()!==initial.end.getTime()||expectedStart!==slot.start.toISOString()||expectedEnd!==slot.end.toISOString())throw new AppError('SLOT_UNAVAILABLE');const rawService=s('service');const [serviceId,encodedQuote]=rawService.split('|');const service=await tx.service.findFirst({where:{id:serviceId,profileId:slot.profileId,active:true}});if(!service||slot.end.getTime()-slot.start.getTime()<service.minutes*60000)throw new AppError('SERVICE_UNAVAILABLE');const now=new Date();if(slot.start<=now)fail('SLOT_UNAVAILABLE');if(await tx.booking.findFirst({where:{profileId:slot.profileId,AND:[{slot:{start:{lt:slot.end},end:{gt:slot.start}}},activeBookingWhere(now)]}}))fail('SLOT_TAKEN');if(encodedQuote && encodedQuote!==encodeURIComponent(JSON.stringify([service.title,service.price,service.minutes])))fail('SERVICE_CHANGED');const deposit=Math.round(service.price*.25);await tx.booking.create({data:{customerId:u.id,profileId:slot.profileId,serviceId:service.id,slotId:slot.id,price:service.price,serviceTitle:service.title,serviceMinutes:service.minutes,deposit,commission:Math.round(deposit*.2),comment:s('comment').slice(0,1000),expires:new Date(+now+PAYMENT_WINDOW_MS)}});await tx.event.create({data:{name:action}})});return go('/dashboard')}
  
 else if (['pay', 'cancel', 'complete', 'review'].includes(action)) {
     await db.$transaction(async tx => {
@@ -259,27 +288,11 @@ else if (['pay', 'cancel', 'complete', 'review'].includes(action)) {
             fail('ACCESS_DENIED');
         }
 
-        if (
-            action === 'pay' &&
-            customer &&
-            b.status === 'PENDING' &&
-            (
-                b.expires <= new Date() ||
-                b.slot.start <= new Date() ||
-                b.slot.archivedAt !== null
-            )
-        ) {
-            fail('PAYMENT_EXPIRED');
-        }
-
-        if (
-            action === 'pay' &&
-            customer &&
-            b.status === 'PENDING' &&
-            b.expires > new Date() &&
-            b.slot.start > new Date() &&
-            !b.slot.archivedAt
-        ) {
+        const now = new Date();
+        const status = effectiveStatus(b, now);
+        if (action === 'pay' && status === 'EXPIRED') fail('PAYMENT_EXPIRED');
+        if (action === 'cancel' && status === 'EXPIRED') fail('BOOKING_EXPIRED');
+        if (action === 'pay' && customer && status === 'PENDING') {
             await tx.payment.create({
                 data: {
                     bookingId: id,
@@ -296,7 +309,7 @@ else if (['pay', 'cancel', 'complete', 'review'].includes(action)) {
 
         else if (
             action === 'cancel' &&
-            ['PENDING', 'CONFIRMED'].includes(b.status)
+            canCancel(b, now)
         ) {
             await tx.payment.updateMany({
                 where: { bookingId: id },
@@ -313,7 +326,7 @@ else if (['pay', 'cancel', 'complete', 'review'].includes(action)) {
             action === 'complete' &&
             owner &&
             b.status === 'CONFIRMED' &&
-            b.slot.end <= new Date()
+            b.slot.end <= now
         ) {
             await tx.booking.update({
                 where: { id },

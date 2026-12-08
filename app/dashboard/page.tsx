@@ -1,3 +1,4 @@
+import { effectiveStatus, canCancel } from '../../lib/booking';
 import {user} from '../../lib/auth';
 import {db} from '../../lib/db';
 import {redirect} from 'next/navigation';
@@ -10,18 +11,7 @@ import StarRating from '../components/StarRating';
 import Portfolio from './Portfolio';
 import ServiceList from './ServiceList';
 
-function BookingStatus({
-    status,
-    expires
-}: {
-    status: string;
-    expires: Date;
-}) {
-    const currentStatus =
-        status === 'PENDING' && expires <= new Date()
-            ? 'EXPIRED'
-            : status;
-
+function BookingStatus({status: currentStatus}: {status: string}) {
     const statuses: Record<
         string,
         { label: string; className: string }
@@ -113,9 +103,7 @@ export default async function Dashboard() {
 
         const hasPending = relatedBookings.some(
             booking =>
-                booking.status === 'PENDING' &&
-                booking.expires > now &&
-                booking.slot.start > now
+                effectiveStatus(booking, now) === 'PENDING'
         );
 
         const hasCompleted = relatedBookings.some(
@@ -272,19 +260,19 @@ export default async function Dashboard() {
                             <span className="text-sm text-gray-500">
                                 {b.slot.start.toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
                             </span>
-                            <BookingStatus status={b.status} expires={b.expires}/>
+                            <BookingStatus status={effectiveStatus(b, now)}/>
                         </div>
                         <p>Продолжительность услуги: {b.serviceMinutes ?? b.service.minutes} мин.</p>
                         <p>Стоимость {b.price} ₽ · депозит {b.deposit} ₽ · комиссия {b.commission} ₽</p>
                         <p className="muted">{b.comment}</p>
                         <div className="flex flex-wrap gap-2 mt-3">
-                            {!p && b.status === 'PENDING' && b.expires > new Date() && (
+                            {!p && effectiveStatus(b, now) === 'PENDING' && (
                                 <Form action="pay" id={b.id}><button>Тестовая оплата</button></Form>
                             )}
-                            {['PENDING', 'CONFIRMED'].includes(b.status) && (
+                            {canCancel(b, now) && (
                                 <Form action="cancel" id={b.id}><button>Отменить</button></Form>
                             )}
-                            {p && b.status === 'CONFIRMED' && b.slot.end <= new Date() && (
+                            {p && b.status === 'CONFIRMED' && b.slot.end <= now && (
                                 <Form action="complete" id={b.id}><button>Завершить</button></Form>
                             )}
                         </div>

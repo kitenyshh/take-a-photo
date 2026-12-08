@@ -121,6 +121,10 @@ export default function SlotList({
     const [editing,setEditing] = useState<string|null>(null);
     const [deleting,setDeleting] = useState<string|null>(null);
     const today = getDateKey(now);
+    const [from,setFrom] = useState(today);
+    const [to,setTo] = useState(today);
+    const [confirmBulk,setConfirmBulk] = useState(false);
+    const validRange = Boolean(from && to && from>=today && to>=from && Date.parse(to)-Date.parse(from)<=365*86400000);
     const currentTime = new Date(now).getTime();
 
     const isUpcoming = (slot: ScheduleSlot) =>
@@ -140,6 +144,8 @@ export default function SlotList({
             slot.status === 'confirmed'
     );
 
+    const inRange = slots.filter(slot=>validRange && getDateKey(slot.start)>=from && getDateKey(slot.start)<=to && Date.parse(slot.start)>currentTime);
+    const closable = inRange.filter(slot=>slot.status==='free' && (slot.canManage || slot.canArchive));
     const visible = slots
         .filter(slot => {
             if (filter === 'upcoming') {
@@ -210,6 +216,23 @@ export default function SlotList({
                 ))}
             </div>
 
+            <details className="mb-4 rounded-xl border border-stone-200 p-3">
+                <summary className="cursor-pointer font-semibold">Массовое закрытие слотов</summary>
+                <ActionForm action="bulkCloseSlots" className="mt-3" successMessage="Период обработан. Расписание обновляется." onSuccess={()=>{setConfirmBulk(false);setEditing(null);setDeleting(null);}}>
+                    <p className="text-xs text-stone-500 mb-3">Даты начала слотов, включительно, по Москве. Действующие бронирования сохраняются.</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label>С даты<input type="date" name="from" min={today} value={from} required onChange={e=>{setFrom(e.target.value);setConfirmBulk(false);}}/></label>
+                        <label>По дату<input type="date" name="to" min={from || today} value={to} required onChange={e=>{setTo(e.target.value);setConfirmBulk(false);}}/></label>
+                    </div>
+                    <p className="text-sm mt-2">Предварительно: закрыть {closable.length}, сохранить {inRange.length-closable.length}.</p>
+                    {!validRange && <p className="text-sm text-red-700">Выберите корректный период (до 366 дней).</p>}
+                    {confirmBulk ? <div className="mt-3 space-y-2">
+                        <p className="text-sm">Закрыть все свободные слоты периода на момент обработки? История заказов сохранится.</p>
+                        <button type="submit" disabled={!validRange || !closable.length} className="!bg-red-700">Подтвердить закрытие</button>
+                        <button type="button" onClick={()=>setConfirmBulk(false)} className="ml-2">Отмена</button>
+                    </div> : <button type="button" disabled={!validRange || !closable.length} onClick={()=>setConfirmBulk(true)} className="mt-3 disabled:opacity-40">Закрыть свободные слоты</button>}
+                </ActionForm>
+            </details>
             <div className="flex flex-wrap gap-2 mb-4">
                 {FILTERS.map(item => (
                     <button
