@@ -20,7 +20,7 @@ export default async function Catalog({searchParams}: {searchParams: Promise<Par
         where: {published: true, services: {some: {active: true}}},
         select: {
             id: true, style: true, user: {select: {name: true}},
-            photos: {select: {id: true}, orderBy: {id: 'asc'}, take: 1},
+            photos: {select: {id: true}, orderBy: [{position: 'asc'}, {id: 'asc'}], take: 1},
             services: {where: {active: true}, select: {title: true, price: true, minutes: true}},
             slots: {where: {archivedAt: null, start: {gt: now}, bookings: {none: {OR: [{status: 'CONFIRMED'}, {status: 'PENDING', expires: {gt: now}}]}}}, select: {start: true, end: true}, orderBy: {start: 'asc'}},
             bookings: {where: {review: {is: {hidden: false}}}, select: {review: {select: {rating: true}}}}

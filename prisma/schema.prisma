@@ -41,6 +41,9 @@ model Photo {
   profile Profile @relation(fields:[profileId], references:[id])
   bytes Bytes
   mime String
+  position Int @default(0)
+
+  @@index([profileId, position])
 }
 model Service {
   id String @id @default(cuid())

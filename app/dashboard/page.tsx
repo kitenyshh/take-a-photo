@@ -66,7 +66,7 @@ export default async function Dashboard() {
     if (!u) redirect('/login');
     const p = u.profile ? await db.profile.findUnique({
         where: { id: u.profile.id },
-        include: { services: true, photos: { select: { id: true } }, slots: { where: { archivedAt: null } } }
+        include: { services: true, photos: { select: { id: true }, orderBy: [{ position: 'asc' }, { id: 'asc' }] }, slots: { where: { archivedAt: null } } }
     }) : null;
     const now = new Date();
     const moscowToday = new Intl.DateTimeFormat('en-CA', {

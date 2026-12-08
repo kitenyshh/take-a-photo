@@ -18,6 +18,7 @@ export default async function Profile({
                 select: { name: true }
             },
             photos: {
+                orderBy: [{ position: 'asc' }, { id: 'asc' }],
                 select: { id: true }
             },
             services: {

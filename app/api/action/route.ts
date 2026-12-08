@@ -80,7 +80,7 @@ const go = (path: string) => {
  if(action==='login'){const u=await db.user.findUnique({where:{email:s('email').toLowerCase()}});if(!u||s('password').length>128||!verify(s('password'),u.password))return go('/login?error=1');await login(u.id);return go('/dashboard')}
  if(action==='logout'){await logout();return go('/')}
  const u=await user();if(!u)return go('/login');const p=u.profile;
- if (['profile','publishProfile','unpublishProfile','service','editService','activateService','deactivateService','slot','editSlot','deleteSlot','archiveSlot','photo','deletePhoto','pro'].includes(action) && (!p || u.role !== 'PHOTOGRAPHER')) fail('ACCESS_DENIED');
+ if (['profile','publishProfile','unpublishProfile','service','editService','activateService','deactivateService','slot','editSlot','deleteSlot','archiveSlot','photo','deletePhoto','movePhoto','pro'].includes(action) && (!p || u.role !== 'PHOTOGRAPHER')) fail('ACCESS_DENIED');
  if (action === 'book' && u.role !== 'CUSTOMER') fail('ACCESS_DENIED');
  
 if (action === 'profile') {
@@ -191,8 +191,29 @@ else if (
     });
     return go('/dashboard');
  }
- else if(action==='photo'&&p){const file=f.get('file');if(!(file instanceof File)||file.size>3000000||file.size<4)throw new AppError('FILE_SIZE');const b=Buffer.from(await file.arrayBuffer());const png=b.length>=45 && b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && b.readUInt32BE(8)===13 && b.subarray(12,16).toString()==='IHDR' && b.readUInt32BE(16)>0 && b.readUInt32BE(20)>0 && b.subarray(-12).equals(Buffer.from([0,0,0,0,73,69,78,68,174,66,96,130]));const jpeg=b.length>=8 && b[0]===255 && b[1]===216 && b[2]===255 && b[3]!==0 && b[3]!==255 && b[b.length-2]===255 && b[b.length-1]===217;const mime=png?'image/png':jpeg?'image/jpeg':null;if(!mime)throw new AppError('FILE_FORMAT');await db.$transaction(async tx=>{await tx.$queryRaw`SELECT id FROM "Profile" WHERE id=${p.id} FOR UPDATE`;const fresh=await tx.profile.findUnique({where:{id:p.id},select:{proUntil:true}});if(!fresh)throw new AppError('ACCESS_DENIED');if(await tx.photo.count({where:{profileId:p.id}})>=(fresh.proUntil&&fresh.proUntil>new Date()?50:15))fail('PHOTO_LIMIT');await tx.photo.create({data:{profileId:p.id,bytes:b,mime}})})}
- else if(action==='deletePhoto'&&p){const result=await db.photo.deleteMany({where:{id,profileId:p.id}});if(!result.count)fail('ACCESS_DENIED')}
+ else if(action==='photo'&&p){const file=f.get('file');if(!(file instanceof File)||file.size>3000000||file.size<4)throw new AppError('FILE_SIZE');const b=Buffer.from(await file.arrayBuffer());const png=b.length>=45 && b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && b.readUInt32BE(8)===13 && b.subarray(12,16).toString()==='IHDR' && b.readUInt32BE(16)>0 && b.readUInt32BE(20)>0 && b.subarray(-12).equals(Buffer.from([0,0,0,0,73,69,78,68,174,66,96,130]));const jpeg=b.length>=8 && b[0]===255 && b[1]===216 && b[2]===255 && b[3]!==0 && b[3]!==255 && b[b.length-2]===255 && b[b.length-1]===217;const mime=png?'image/png':jpeg?'image/jpeg':null;if(!mime)throw new AppError('FILE_FORMAT');await db.$transaction(async tx=>{await tx.$queryRaw`SELECT id FROM "Profile" WHERE id=${p.id} FOR UPDATE`;const fresh=await tx.profile.findUnique({where:{id:p.id},select:{proUntil:true}});if(!fresh)throw new AppError('ACCESS_DENIED');if(await tx.photo.count({where:{profileId:p.id}})>=(fresh.proUntil&&fresh.proUntil>new Date()?50:15))fail('PHOTO_LIMIT');const last=await tx.photo.aggregate({where:{profileId:p.id},_max:{position:true}});await tx.photo.create({data:{profileId:p.id,bytes:b,mime,position:(last._max.position??-1)+1}});await tx.event.create({data:{name:action}}) });return go('/dashboard')}
+ else if ((action==='deletePhoto'||action==='movePhoto')&&p) {
+    const direction=action==='movePhoto'?z.enum(['left','right']).parse(s('direction')):null;
+    await db.$transaction(async tx=>{
+        await tx.$queryRaw`SELECT id FROM "Profile" WHERE id=${p.id} FOR UPDATE`;
+        const photos=await tx.photo.findMany({where:{profileId:p.id},select:{id:true,position:true},orderBy:[{position:'asc'},{id:'asc'}]});
+        const index=photos.findIndex(photo=>photo.id===id);
+        if(index<0) throw new AppError('ACCESS_DENIED');
+        if(action==='deletePhoto') {
+            await tx.photo.delete({where:{id}});
+            photos.splice(index,1);
+        } else {
+            const target=index+(direction==='left'?-1:1);
+            if(target<0||target>=photos.length) return;
+            [photos[index],photos[target]]=[photos[target],photos[index]];
+        }
+        for(const [position,photo] of photos.entries()) {
+            if(photo.position!==position) await tx.photo.update({where:{id:photo.id},data:{position}});
+        }
+        await tx.event.create({data:{name:action}});
+    });
+    return go('/dashboard');
+ }
  else if(action==='book'&&u.role==='CUSTOMER'){await db.$transaction(async tx=>{const [slotId, expectedStart, expectedEnd]=s('slot').split('|');const initial=await tx.slot.findUnique({where:{id:slotId}});if(!initial)throw new AppError('SLOT_UNAVAILABLE');await tx.$queryRaw`SELECT id FROM "Profile" WHERE id=${initial.profileId} FOR UPDATE`;const slot=await tx.slot.findUnique({where:{id:initial.id},include:{profile:true}});if(!slot||slot.archivedAt||!slot.profile.published||slot.start<=new Date()||slot.start.getTime()!==initial.start.getTime()||slot.end.getTime()!==initial.end.getTime()||expectedStart!==slot.start.toISOString()||expectedEnd!==slot.end.toISOString())throw new AppError('SLOT_UNAVAILABLE');const rawService=s('service');const [serviceId,encodedQuote]=rawService.split('|');const service=await tx.service.findFirst({where:{id:serviceId,profileId:slot.profileId,active:true}});if(!service||slot.end.getTime()-slot.start.getTime()<service.minutes*60000)throw new AppError('SERVICE_UNAVAILABLE');if(await tx.booking.findFirst({where:{profileId:slot.profileId,slot:{start:{lt:slot.end},end:{gt:slot.start}},OR:[{status:'CONFIRMED'},{status:'PENDING',expires:{gt:new Date()}}]}}))fail('SLOT_TAKEN');if(encodedQuote && encodedQuote!==encodeURIComponent(JSON.stringify([service.title,service.price,service.minutes])))fail('SERVICE_CHANGED');const deposit=Math.round(service.price*.25);await tx.booking.create({data:{customerId:u.id,profileId:slot.profileId,serviceId:service.id,slotId:slot.id,price:service.price,serviceTitle:service.title,serviceMinutes:service.minutes,deposit,commission:Math.round(deposit*.2),comment:s('comment').slice(0,1000),expires:new Date(Date.now()+900000)}});await tx.event.create({data:{name:action}})});return go('/dashboard')}
  
 else if (['pay', 'cancel', 'complete', 'review'].includes(action)) {
