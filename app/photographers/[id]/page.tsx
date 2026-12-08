@@ -1,4 +1,4 @@
-
+import { activeBookingWhere } from '../../../lib/booking';
 import { db } from '../../../lib/db';
 import { notFound } from 'next/navigation';
 import { user } from '../../../lib/auth';
@@ -11,6 +11,7 @@ export default async function Profile({
     params: Promise<{ id: string }>
 }) {
     const { id } = await params;
+    const now = new Date();
 
     const p = await db.profile.findUnique({
         where: { id },
@@ -19,6 +20,7 @@ export default async function Profile({
                 select: { name: true }
             },
             photos: {
+                orderBy: [{ position: 'asc' }, { id: 'asc' }],
                 select: { id: true }
             },
             services: {
@@ -27,17 +29,9 @@ export default async function Profile({
             slots: {
                 where: {
                     archivedAt: null,
-                    start: { gt: new Date() },
+                    start: { gt: now },
                     bookings: {
-                        none: {
-                            OR: [
-                                { status: 'CONFIRMED' },
-                                {
-                                    status: 'PENDING',
-                                    expires: { gt: new Date() }
-                                }
-                            ]
-                        }
+                        none: activeBookingWhere(now)
                     }
                 },
                 orderBy: { start: 'asc' }
@@ -220,7 +214,7 @@ export default async function Profile({
                                 Услуга
                                 <select name="service">
                                     {p.services.map(x => (
-                                        <option key={x.id} value={x.id}>
+                                        <option key={x.id} value={`${x.id}|${encodeURIComponent(JSON.stringify([x.title,x.price,x.minutes]))}`}>
                                             {x.title} — {x.price} ₽
                                         </option>
                                     ))}

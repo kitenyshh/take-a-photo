@@ -1,3 +1,4 @@
+import { effectiveStatus, canCancel } from '../../lib/booking';
 import {user} from '../../lib/auth';
 import {db} from '../../lib/db';
 import {redirect} from 'next/navigation';
@@ -8,19 +9,9 @@ import PublicationStatus from './PublicationStatus';
 import ReviewForm from './ReviewForm';
 import StarRating from '../components/StarRating';
 import Portfolio from './Portfolio';
+import ServiceList from './ServiceList';
 
-function BookingStatus({
-    status,
-    expires
-}: {
-    status: string;
-    expires: Date;
-}) {
-    const currentStatus =
-        status === 'PENDING' && expires <= new Date()
-            ? 'EXPIRED'
-            : status;
-
+function BookingStatus({status: currentStatus}: {status: string}) {
     const statuses: Record<
         string,
         { label: string; className: string }
@@ -65,7 +56,7 @@ export default async function Dashboard() {
     if (!u) redirect('/login');
     const p = u.profile ? await db.profile.findUnique({
         where: { id: u.profile.id },
-        include: { services: true, photos: { select: { id: true } }, slots: { where: { archivedAt: null } } }
+        include: { services: true, photos: { select: { id: true }, orderBy: [{ position: 'asc' }, { id: 'asc' }] }, slots: { where: { archivedAt: null } } }
     }) : null;
     const now = new Date();
     const moscowToday = new Intl.DateTimeFormat('en-CA', {
@@ -112,9 +103,7 @@ export default async function Dashboard() {
 
         const hasPending = relatedBookings.some(
             booking =>
-                booking.status === 'PENDING' &&
-                booking.expires > now &&
-                booking.slot.start > now
+                effectiveStatus(booking, now) === 'PENDING'
         );
 
         const hasCompleted = relatedBookings.some(
@@ -241,20 +230,7 @@ export default async function Dashboard() {
                             </p>
                     </section>
 
-                    <section className="panel min-w-0 md:col-span-2">
-                        <h2>Услуги</h2>
-                        {p.services.map(x => (
-                            <p key={x.id}>{x.title} — {x.price} ₽</p>
-                        ))}
-                        <Form action="service" resetOnSuccess successMessage="Услуга успешно добавлена" className="mb-0">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                <input name="title" placeholder="Название" required/>
-                                <input name="price" type="number" placeholder="Цена ₽" required/>
-                                <input name="minutes" type="number" placeholder="Минуты" required/>
-                            </div>
-                            <button>Добавить</button>
-                        </Form>
-                    </section>
+                    <ServiceList services={p.services}/>
 
                     <div className="min-w-0 md:col-span-2">
                         <Portfolio photos={p.photos} isPro={isPro}/>
@@ -279,23 +255,24 @@ export default async function Dashboard() {
             <div className="grid gap-3">
                 {bookings.map(b => (
                     <article className="panel" key={b.id}>
-                        <h2>{b.service.title} · {b.profile.user.name}</h2>
+                        <h2>{b.serviceTitle ?? b.service.title} · {b.profile.user.name}</h2>
                         <div className="flex flex-wrap items-center gap-2 my-2">
                             <span className="text-sm text-gray-500">
                                 {b.slot.start.toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
                             </span>
-                            <BookingStatus status={b.status} expires={b.expires}/>
+                            <BookingStatus status={effectiveStatus(b, now)}/>
                         </div>
+                        <p>Продолжительность услуги: {b.serviceMinutes ?? b.service.minutes} мин.</p>
                         <p>Стоимость {b.price} ₽ · депозит {b.deposit} ₽ · комиссия {b.commission} ₽</p>
                         <p className="muted">{b.comment}</p>
                         <div className="flex flex-wrap gap-2 mt-3">
-                            {!p && b.status === 'PENDING' && b.expires > new Date() && (
+                            {!p && effectiveStatus(b, now) === 'PENDING' && (
                                 <Form action="pay" id={b.id}><button>Тестовая оплата</button></Form>
                             )}
-                            {['PENDING', 'CONFIRMED'].includes(b.status) && (
+                            {canCancel(b, now) && (
                                 <Form action="cancel" id={b.id}><button>Отменить</button></Form>
                             )}
-                            {p && b.status === 'CONFIRMED' && b.slot.end <= new Date() && (
+                            {p && b.status === 'CONFIRMED' && b.slot.end <= now && (
                                 <Form action="complete" id={b.id}><button>Завершить</button></Form>
                             )}
                         </div>

@@ -81,6 +81,7 @@ export default function Portfolio({
 
                 <div className="min-w-0 border-t border-stone-200 pt-4 lg:border-t-0 lg:pt-0 lg:border-l lg:pl-6">
                     <h3 className="font-semibold mb-3">Мои фотографии</h3>
+                    <p className="text-xs text-stone-500 mb-3">Первая фотография — обложка каталога. Стрелки меняют порядок работ.</p>
                     {count === 0 ? (
                         <div className="rounded-xl border border-dashed border-stone-200 p-6 text-center">
                             <svg
@@ -129,6 +130,17 @@ export default function Portfolio({
                                     </div>
 
                                     <div className="p-2">
+                                        <p className="text-xs font-medium mb-2">№ {index + 1}{index === 0 ? ' · Обложка' : ''}</p>
+                                        <div className="grid grid-cols-2 gap-1 mb-2">
+                                            {(['left', 'right'] as const).map(direction => (
+                                                <Form key={direction} action="movePhoto" id={photo.id} className="mb-0" successMessage="Порядок сохранён">
+                                                    <input type="hidden" name="direction" value={direction}/>
+                                                    <button type="submit" aria-label={direction === 'left' ? 'Переместить раньше' : 'Переместить позже'} disabled={direction === 'left' ? index === 0 : index === count - 1} className="w-full px-1 py-1 text-sm disabled:opacity-30 disabled:cursor-not-allowed">
+                                                        {direction === 'left' ? '←' : '→'}
+                                                    </button>
+                                                </Form>
+                                            ))}
+                                        </div>
                                         <button
                                             type="button"
                                             aria-label={`Удалить фотографию ${index + 1}`}

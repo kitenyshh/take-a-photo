@@ -41,6 +41,9 @@ model Photo {
   profile Profile @relation(fields:[profileId], references:[id])
   bytes Bytes
   mime String
+  position Int @default(0)
+
+  @@index([profileId, position])
 }
 model Service {
   id String @id @default(cuid())
@@ -75,6 +78,8 @@ model Booking {
   slot Slot @relation(fields:[slotId], references:[id])
   status String @default("PENDING")
   price Int
+  serviceTitle String?
+  serviceMinutes Int?
   deposit Int
   commission Int
   comment String @default("")
