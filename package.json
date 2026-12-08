@@ -1,6 +1,6 @@
 {
   "name": "take-a-photo",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "scripts": {
     "test:publication-reviews": "node --env-file=.env scripts/test-publication-reviews.cjs",
@@ -10,7 +10,8 @@
     "start": "next start",
     "db:push": "prisma db push",
     "db:reset-test": "node --env-file=.env scripts/reset-test-data.cjs",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:ranking": "node --experimental-strip-types scripts/test-ranking.cjs"
   },
   "dependencies": {
     "@prisma/client": "6.19.0",
