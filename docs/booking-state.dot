@@ -1,0 +1,20 @@
+digraph Booking {
+ graph [rankdir=TB, bgcolor="white", pad=.25, nodesep=.45, ranksep=.65, fontname="DejaVu Sans", label="Жизненный цикл бронирования Take a Photo!", labelloc=t];
+ node [shape=box, style="rounded,filled", fillcolor="#f1f5f9", color="#475569", fontname="DejaVu Sans", fontsize=12];
+ edge [fontname="DejaVu Sans", fontsize=10, color="#475569"];
+ start [shape=circle,label="",width=.16,fillcolor="#334155"];
+ P [label="PENDING\nОжидает оплаты",fillcolor="#fef3c7"];
+ C [label="CONFIRMED\nПодтверждено",fillcolor="#dbeafe"];
+ D [label="COMPLETED\nЗавершено",fillcolor="#dcfce7"];
+ X [label="CANCELLED\nОтменено"];
+ E [label="EXPIRED\nВычисляемое состояние",style="rounded,dashed,filled",fillcolor="#fee2e2"];
+ start -> P [label="book"];
+ P -> C [label="pay / PAID"];
+ P -> X [label="cancel"];
+ P -> E [label="срок истёк или слот архивирован",style=dashed];
+ C -> X [label="cancel / REFUNDED"];
+ C -> D [label="complete / конец слота"];
+ D -> D [label="review (однократно)"];
+ {rank=same; C; E;}
+ {rank=same; D; X;}
+}
