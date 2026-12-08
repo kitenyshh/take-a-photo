@@ -11,7 +11,8 @@
     "db:push": "prisma db push",
     "db:reset-test": "node --env-file=.env scripts/reset-test-data.cjs",
     "postinstall": "prisma generate",
-    "test:ranking": "node --experimental-strip-types scripts/test-ranking.cjs"
+    "test:ranking": "node --experimental-strip-types scripts/test-ranking.cjs",
+    "test:booking": "node --env-file=.env scripts/test-booking-integrity.cjs"
   },
   "dependencies": {
     "@prisma/client": "6.19.0",
