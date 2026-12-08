@@ -1,0 +1,1 @@
+Add five locally licensed JPEG photographs here: portrait.jpg, wedding.jpg, family.jpg, couple.jpg, photographer.jpg. Recommended width 900–1400 px, 150–350 KB each. These are illustrative landing assets, not photographer portfolio records. Until supplied, the layout displays colored fallback blocks. No network requests are made at runtime.
