@@ -1,6 +1,6 @@
 {
   "name": "take-a-photo",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "test:publication-reviews": "node --env-file=.env scripts/test-publication-reviews.cjs",
