@@ -1,0 +1,40 @@
+const assert=require('node:assert/strict');
+const {PrismaClient}=require('@prisma/client');
+const {randomBytes,createHash,scryptSync}=require('node:crypto');
+const origin=process.env.APP_ORIGIN||'http://localhost:3000';
+for(const url of [origin,process.env.DATABASE_URL]) if(!url||!['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname)) throw Error('Local URLs only');
+if(process.env.ALLOW_AUTH_TESTS!=='YES'||process.env.NODE_ENV==='production') throw Error('Set ALLOW_AUTH_TESTS=YES in development');
+const db=new PrismaClient(), prefix='qa-auth-'+randomBytes(12).toString('hex'), email=prefix+'@example.invalid', email2=prefix+'-2@example.invalid', password=randomBytes(16).toString('hex');
+const hash=t=>createHash('sha256').update(t).digest('hex');
+let passed=0,failed=0;
+async function test(name,fn){try{await fn();passed++;console.log('PASS',name)}catch(e){failed++;console.error('FAIL',name,e.name)}}
+async function api(action,fields={},token){const r=await fetch(origin+'/api/action',{method:'POST',redirect:'manual',headers:{Origin:origin,Accept:'application/json',...(token?{Cookie:'photo_session='+token}:{})},body:new URLSearchParams({action,...fields}),signal:AbortSignal.timeout(20000)});const cookie=r.headers.get('set-cookie')||'';return {status:r.status,body:await r.json(),cookie,token:/photo_session=([a-f0-9]{64})(?:;|$)/.exec(cookie)?.[1]};}
+const login=(token,p=password)=>api('login',{email,password:p},token);
+const register=e=>api('register',{email:e,password,name:'QA Auth',role:'PHOTOGRAPHER',consent:'on'});
+const access=t=>api('profile',{bio:'QA Auth',style:'Portrait'},t);
+const ok=r=>{assert.equal(r.status,200);assert.equal(r.body.ok,true)};
+const denied=r=>{assert.equal(r.status,401);assert.equal(r.body.ok,false)};
+const account=()=>db.user.findUniqueOrThrow({where:{email}});
+const session=t=>db.session.findUnique({where:{token:hash(t)}});
+async function main(){let a,b,c,u,original;
+await test('AUTH-006 registration',async()=>{a=await register(email);ok(a);assert.ok(a.token);u=await account();original=u.password});
+await test('AUTH-001 correct password',async()=>{const [salt,key]=original.split(':');assert.equal(scryptSync(password,salt,64).toString('hex'),key);ok(await login())});
+await test('AUTH-002 incorrect password',async()=>denied(await login(undefined,'wrong-password')));
+await test('AUTH-003 unique salt',async()=>{ok(await register(email2));const v=await db.user.findUniqueOrThrow({where:{email:email2}});assert.notEqual(original.split(':')[0],v.password.split(':')[0])});
+for(const [id,value] of [['004','bad:ff'],['005','']]) await test('AUTH-'+id+' invalid stored hash',async()=>{await db.user.update({where:{email},data:{password:value}});try{denied(await login())}finally{await db.user.update({where:{email},data:{password:original}})}});
+await test('AUTH-007 duplicate email',async()=>{const r=await register(email);assert.equal(r.status,409);assert.equal(r.body.code,'EMAIL_EXISTS')});
+await test('AUTH-008 wrong login no session',async()=>{const before=await db.session.count({where:{userId:u.id}});const r=await login(undefined,'incorrect-password');denied(r);assert.equal(r.token,undefined);assert.equal(await db.session.count({where:{userId:u.id}}),before)});
+await test('AUTH-009 login',async()=>{a=await login();ok(a);assert.ok(a.token)});
+await test('AUTH-010 HttpOnly',async()=>assert.match(a.cookie,/;\s*HttpOnly(?:;|$)/i));
+await test('AUTH-011 SameSite and path',async()=>{assert.match(a.cookie,/;\s*SameSite=Lax(?:;|$)/i);assert.match(a.cookie,/;\s*Path=\/(?:;|$)/i)});
+await test('AUTH-012 hashed token',async()=>{assert.equal((await session(a.token)).userId,u.id);assert.equal(await db.session.findUnique({where:{token:a.token}}),null)});
+await test('AUTH-013 expiry',async()=>{const s=await session(a.token);assert.ok(Math.abs(+s.expires-Date.now()-7*86400000)<60000);const exp=/;\s*Expires=([^;]+)/i.exec(a.cookie);assert.ok(exp);assert.ok(Math.abs(Date.parse(exp[1])-+s.expires)<2000)});
+await test('AUTH-014 valid session',async()=>ok(await access(a.token)));
+await test('AUTH-015 expired session',async()=>{const x=await login();ok(x);await db.session.update({where:{token:hash(x.token)},data:{expires:new Date(Date.now()-60000)}});denied(await access(x.token));assert.equal(await session(x.token),null)});
+await test('AUTH-016 forged tokens',async()=>{denied(await access(randomBytes(32).toString('hex')));denied(await access('malformed'))});
+await test('AUTH-017 rotation',async()=>{b=await login();ok(b);c=await login(a.token);ok(c);assert.notEqual(c.token,a.token);assert.equal(await session(a.token),null);denied(await access(a.token));ok(await access(c.token))});
+await test('AUTH-018 independent session',async()=>ok(await access(b.token)));
+await test('AUTH-019 logout',async()=>{const r=await api('logout',{},c.token);ok(r);assert.equal(await session(c.token),null);assert.match(r.cookie,/photo_session=;/i);ok(await access(b.token))});
+await test('AUTH-020 revoked token',async()=>denied(await access(c.token)));
+}
+(async()=>{try{await main()}finally{try{const users=await db.user.findMany({where:{email:{in:[email,email2]}},select:{id:true}});const ids=users.map(x=>x.id);await db.$transaction([db.session.deleteMany({where:{userId:{in:ids}}}),db.profile.deleteMany({where:{userId:{in:ids}}}),db.user.deleteMany({where:{id:{in:ids}}})]);}finally{await db.$disconnect()}}console.log(`Passed ${passed}; failed ${failed}. QA events may remain.`);if(failed||passed!==20)process.exitCode=1})().catch(e=>{console.error('Fatal:',e.name);process.exitCode=1});
