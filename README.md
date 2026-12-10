@@ -10,7 +10,7 @@
 git clone https://github.com/kitenyshh/take-a-photo.git
 cd take-a-photo
 git checkout develop
-npm ci
+npm.cmd ci
 Copy-Item .env.example .env
 ```
 
@@ -18,22 +18,38 @@ Copy-Item .env.example .env
 
 ```powershell
 docker compose up -d db
-npx prisma db push
-npx prisma generate
+npx.cmd prisma db push
+npx.cmd prisma generate
 Get-Content -Raw -Encoding UTF8 prisma/sql/001_slot_integrity.sql | docker compose exec -T db psql -U photo -d photo -v ON_ERROR_STOP=1
 ```
 
 При ошибке остановитесь. Для существующей базы не выполняйте db push без резервной копии и анализа изменений. Подробности — [руководство администратора](docs/admin-guide.md).
 
 ```powershell
-npm run dev
+npm.cmd run dev
 ```
 
 Откройте http://localhost:3000. Для заполнения демонстрационными данными остановите приложение и следуйте руководству администратора.
 
+### Если PowerShell блокирует npm или npx
+
+Если при запуске на другом компьютере PowerShell сообщает, что выполнение сценариев отключено, и указывает на `npm.ps1` или `npx.ps1` (`PSSecurityException`, `UnauthorizedAccess`), повторите команду, на которой остановилась установка, через соответствующий файл `.cmd`. Например, для установки зависимостей используйте `npm.cmd ci`, для генерации клиента Prisma — `npx.cmd prisma generate`. Затем продолжайте быстрый старт со следующего шага. Менять политику выполнения PowerShell для этого не требуется.
+
 ## Возможности
 
 Каталог с фильтрами и ранжированием, профили, услуги, портфолио, расписание, бронирования, тестовый депозит и возврат, отзывы, тестовый Pro. Все демонстрационные данные синтетические.
+
+## Диаграммы проекта
+
+| Диаграмма | Что показывает |
+| --- | --- |
+| [Пользовательские сценарии](01_userflow.svg) | Пути клиента и фотографа в приложении |
+| [Диаграмма последовательности](02_sequence.svg) | Порядок взаимодействий при бронировании |
+| [Варианты использования](03_usecase.svg) | Действия, доступные каждой роли |
+| [Карта пути клиента (CJM)](04_cjm.svg) | Этапы взаимодействия клиента с сервисом |
+| [Архитектура](architecture.svg) | Компоненты стенда и связи между ними |
+| [Модель данных](er-diagram.svg) | Сущности базы данных и их связи |
+| [Состояния бронирования](booking-state.svg) | Переходы между статусами заказа |
 
 ## Документация
 
